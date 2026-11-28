@@ -1,0 +1,19 @@
+[Unit]
+Description=Task Management backend (Spring Boot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=taskmanagement
+WorkingDirectory=/opt/taskmanagement
+# DB の接続情報（deploy.sh が作る。root だけが読める）。
+EnvironmentFile=/etc/taskmanagement/backend.env
+# Nginx からだけ呼ばれるので、EC2 の外からは受け付けない。
+Environment=SERVER_ADDRESS=127.0.0.1
+# t3.micro はメモリが 1GB のため、Nginx などの分を残してヒープを制限する。
+ExecStart=/usr/bin/java -Xmx384m -jar /opt/taskmanagement/app.jar
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

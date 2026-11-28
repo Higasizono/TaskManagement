@@ -11,6 +11,7 @@ React・Java/Spring Boot・PostgreSQL を用いたフルスタック開発の学
 - [ディレクトリ構成](#ディレクトリ構成)
 - [セットアップ・起動方法](#セットアップ起動方法)
 - [動作確認](#動作確認)
+- [AWS へのデプロイ](#aws-へのデプロイ)
 - [品質チェック](#品質チェック)
 - [ドキュメント](#ドキュメント)
 - [開発フロー](#開発フロー)
@@ -53,6 +54,7 @@ React・Java/Spring Boot・PostgreSQL を用いたフルスタック開発の学
 ├── backend/    # Spring Boot アプリケーション（Controller / Service / Repository / Entity）
 ├── frontend/   # React + Vite アプリケーション
 ├── docs/       # 要件定義・設計ドキュメント一式
+├── infra/      # AWS 環境（Terraform）とデプロイスクリプト（infra/deploy/）
 ├── prototype/  # 初期プロトタイプ（HTML）
 └── docker-compose.yml  # ローカル用 PostgreSQL
 ```
@@ -109,6 +111,28 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5173/
 ```
 
 バックエンドのAPI仕様はSwagger UI（`http://localhost:8080/swagger-ui.html`）でも確認できる。
+
+## AWS へのデプロイ
+
+EC2 1 台（Nginx + Spring Boot）と RDS（PostgreSQL 16）の構成で動かす。Nginx（80 番）が画面を返し、`/api/` を EC2 内の Spring Boot（8080 番、外には非公開）に転送する。
+作業するときだけ環境を作り、終わったら削除する運用（EC2 + RDS で約 0.05 USD/時）。
+
+```bash
+# 1. 環境を作る（初回は infra/terraform.tfvars.example をコピーして my_ip と db_password を設定する）
+terraform -chdir=infra apply
+
+# 2. ビルドしてデプロイする（何回実行してもよい）
+bash infra/deploy/deploy.sh
+
+# 3. 表示された http://<EC2のIP>/ をブラウザで開く
+
+# 4. 使い終わったら削除する
+terraform -chdir=infra destroy
+```
+
+- 自宅の IP が変わると SSH と 80 番に接続できなくなるため、`terraform.tfvars` の `my_ip` を更新してから `apply` する。
+- EC2 を作り直すとパブリック IP が変わる。`deploy.sh` は毎回 `terraform output` から接続先を取得する。
+- サーバー上のログは `ssh ec2-user@<EC2のIP> 'sudo journalctl -u taskmanagement-backend -n 100'` で確認できる。
 
 ## 品質チェック
 
