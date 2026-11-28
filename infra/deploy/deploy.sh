@@ -30,12 +30,22 @@ fi
 echo "EC2: $PUBLIC_IP / RDS: $RDS_ENDPOINT:$RDS_PORT"
 
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o LogLevel=ERROR)
+# 渡したコマンドに含まれる変数（$REMOTE_TMP など）は、意図して Mac 側で展開してから送る。
+# shellcheck disable=SC2029
 remote() { ssh "${SSH_OPTS[@]}" "ec2-user@$PUBLIC_IP" "$@"; }
 
 # ---- 2. Mac でビルドする（t3.micro はメモリが少なく、EC2 上でのビルドには向かない）----
 log "バックエンドをビルド"
 (cd "$ROOT_DIR/backend" && ./gradlew --quiet bootJar)
-JAR_PATH="$(ls "$ROOT_DIR"/backend/build/libs/*.jar | grep -v -- '-plain\.jar$' | head -n 1)"
+# bootJar の成果物（実行可能 JAR）を使う。-plain.jar は依存ライブラリを含まないので除く。
+JAR_PATH=""
+for jar in "$ROOT_DIR"/backend/build/libs/*.jar; do
+  [[ "$jar" == *-plain.jar ]] || JAR_PATH="$jar"
+done
+if [[ ! -f "$JAR_PATH" ]]; then
+  echo "backend/build/libs に実行可能な JAR がありません" >&2
+  exit 1
+fi
 echo "$JAR_PATH"
 
 log "フロントエンドをビルド"

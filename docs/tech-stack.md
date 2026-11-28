@@ -2,9 +2,9 @@
 
 | 項目 | 内容 |
 |------|------|
-| 文書バージョン | 2.4 |
+| 文書バージョン | 2.5 |
 | 作成日 | 2026-06-29 |
-| 更新日 | 2026-09-02 |
+| 更新日 | 2026-11-28 |
 | 作成者 | Higasizono |
 
 ---
@@ -14,6 +14,7 @@
 > **注記（v2.2での変更点）**: フロントエンドの雛形を `frontend/` ディレクトリに作成した。`npm create vite@latest` 時点の最新メジャーバージョン（React 19 / Vite 8 / Tailwind CSS 4 / React Router 7）を採用したため、下表のバージョンを実際の採用値に更新した。
 > **注記（v2.3での変更点）**: バックエンド・フロントエンドの実装が一通り揃ったため、`./gradlew dependencies`（バックエンド）および `package-lock.json`（フロントエンド）で実際に解決されたバージョンを確認し、下表を確定値に更新した。
 > **注記（v2.4での変更点）**: 品質チェックの仕組みを整備し、バックエンドに静的解析（Spotless + Checkstyle）、CI（GitHub Actions）を追加した。フロントエンドのLint設定も強化したため、記載を実際の設定に合わせて更新した。
+> **注記（v2.5での変更点）**: AWS 上の実行環境を追加したため「インフラ」の節を追加し、CI にインフラのチェック（Terraform・ShellCheck）を追加した。構成の詳細は [インフラ設計書](infrastructure.md) を参照。
 
 ## バックエンド
 
@@ -43,7 +44,25 @@
 
 | レイヤー | 採用技術 | 選定理由 |
 |----------|----------|----------|
-| CI | GitHub Actions（`.github/workflows/ci.yml`） | PR時およびmainへのpush時に、フロントエンド（lint / typecheck / build）とバックエンド（`./gradlew check`）を自動実行する。既存テストはDBに接続しないため、CIでのPostgreSQL起動は不要 |
+| CI | GitHub Actions（`.github/workflows/ci.yml`） | PR時およびmainへのpush時に、フロントエンド（lint / typecheck / build）、バックエンド（`./gradlew check`）、インフラ（`terraform fmt` / `validate` / TFLint / ShellCheck）を自動実行する。既存テストはDBに接続しないため、CIでのPostgreSQL起動は不要。インフラのチェックも AWS には接続しない |
+
+## インフラ
+
+構成図・設定の詳細は [インフラ設計書](infrastructure.md) を参照。
+
+| レイヤー | 採用技術 | バージョン | 選定理由 |
+|----------|----------|-----------|----------|
+| クラウド | AWS（東京リージョン `ap-northeast-1`） | — | スクール課題の指定。EC2・RDS などの代表的なサービスを学べる |
+| サーバー | Amazon EC2（t3.micro / Amazon Linux 2023） | — | スクール課題の構成（VPC + EC2）に合わせた。フロントエンドとバックエンドを 1 台にまとめ、構成を最小限にする。このアカウントでは t2.micro が無料枠の対象外で、t3.micro の方が安い |
+| データベース | Amazon RDS for PostgreSQL（db.t4g.micro / シングル AZ） | 16 系 | ローカルと同じメジャーバージョンで、Flyway のマイグレーションがそのまま動く。OS やパッチの管理を AWS に任せられる |
+| Web サーバー | Nginx（Amazon Linux 2023 のパッケージ） | — | React のビルド結果を配信し、`/api/` を Spring Boot に転送する。80 番で受けることで、Spring Boot（8080）を外に開けずに済む |
+| Java 実行環境 | Amazon Corretto 21（headless） | 21 | Amazon Linux 2023 の標準パッケージで、ローカルの Java 21 と一致する |
+| IaC | Terraform | 1.16.6（`required_version >= 1.10`） | マネジメントコンソールを手で操作せず、コードで作成・削除できる。plan で変更内容を事前に確かめられる |
+| Terraform provider | hashicorp/aws | 6.70.0（`~> 6.0`。`.terraform.lock.hcl` で固定） | AWS 公式の provider |
+| AWS 操作 | AWS CLI | 2.38.2 | 認証（IAM ユーザーのアクセスキー）と、状態の確認に使う |
+| デプロイ | シェルスクリプト（`infra/deploy/deploy.sh`）+ scp / ssh + systemd | — | 1 台構成では、CI/CD やコンテナを使わない方がシンプル。Mac でビルドし、成果物だけを送る |
+| Lint | TFLint（`terraform` 推奨プリセット + `tflint-ruleset-aws`） | 0.66.0 / 0.50.0 | Terraform のデファクトの Linter。`validate` では見つからない、未使用の宣言や AWS 固有の誤りを検出する |
+| Lint | ShellCheck | — | シェルスクリプトのデファクトの Linter |
 
 ## フロントエンド
 

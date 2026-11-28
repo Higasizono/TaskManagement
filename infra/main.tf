@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # 段階1では state をローカル（infra/terraform.tfstate）で管理する。
+  # state はローカル（infra/terraform.tfstate）で管理する。1 人・1 台の Mac から操作するため。
 }
 
 provider "aws" {

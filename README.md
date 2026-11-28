@@ -44,6 +44,7 @@ React・Java/Spring Boot・PostgreSQL を用いたフルスタック開発の学
 | バックエンド | Java 21 / Spring Boot 3.5.16 / Spring Data JPA / Flyway / Gradle |
 | データベース | PostgreSQL 16（Docker Compose） |
 | フロントエンド | React 19 / TypeScript 6 / Vite 8 / Tailwind CSS 4 / React Router 7 |
+| インフラ | AWS（EC2 / RDS for PostgreSQL 16）/ Nginx / Terraform / AWS CLI |
 
 バージョンと選定理由の詳細は [技術スタック](docs/tech-stack.md) を参照。
 
@@ -117,6 +118,8 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5173/
 EC2 1 台（Nginx + Spring Boot）と RDS（PostgreSQL 16）の構成で動かす。Nginx（80 番）が画面を返し、`/api/` を EC2 内の Spring Boot（8080 番、外には非公開）に転送する。
 作業するときだけ環境を作り、終わったら削除する運用（EC2 + RDS で約 0.05 USD/時）。
 
+構成図、セキュリティの設計、事前準備（AWS アカウント・IAM ユーザー・認証設定）、費用、トラブル対応は [インフラ設計書](docs/infrastructure.md) を参照。
+
 ```bash
 # 1. 環境を作る（初回は infra/terraform.tfvars.example をコピーして my_ip と db_password を設定する）
 terraform -chdir=infra apply
@@ -142,7 +145,14 @@ cd frontend && npm run check
 
 # バックエンド（Spotless → Checkstyle → JUnit 5）
 cd backend && ./gradlew check
+
+# インフラ（terraform fmt → validate、deploy.sh の ShellCheck）
+terraform -chdir=infra fmt -check -recursive
+terraform -chdir=infra init -backend=false -input=false && terraform -chdir=infra validate
+shellcheck infra/deploy/deploy.sh
 ```
+
+TFLint（`infra/.tflint.hcl`）は CI で実行する。ローカルに入っていれば `cd infra && tflint --init && tflint` でも実行できる。
 
 個別に実行する場合:
 
@@ -177,6 +187,7 @@ cd backend
 | [ER図](docs/er-diagram.md) | データモデル・エンティティ定義・DDL |
 | [データベース設計](docs/database-design.md) | PostgreSQLのテーブル設計・DDL |
 | [技術スタック](docs/tech-stack.md) | 採用技術・バージョン・選定理由 |
+| [インフラ設計書](docs/infrastructure.md) | AWS の構成図・セキュリティ設計・事前準備・運用手順・費用 |
 
 ## 開発フロー
 

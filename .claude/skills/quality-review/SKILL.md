@@ -1,6 +1,6 @@
 ---
 name: quality-review
-description: このタスク管理アプリ（React + Spring Boot）の品質レビューを行う。自動チェック（Lint・型・フォーマット・静的解析・テスト）の実行と、React／Spring Boot のデファクトスタンダードからの逸脱、実装とドキュメントの乖離を観点リストに沿って点検する。「品質チェックして」「レビューして」「標準から外れてないか見て」「ドキュメントと実装がずれてないか確認して」等で使用する。
+description: このタスク管理アプリ（React + Spring Boot + Terraform）の品質レビューを行う。自動チェック（Lint・型・フォーマット・静的解析・テスト）の実行と、React／Spring Boot／Terraform のデファクトスタンダードからの逸脱、実装とドキュメントの乖離を観点リストに沿って点検する。「品質チェックして」「レビューして」「標準から外れてないか見て」「ドキュメントと実装がずれてないか確認して」等で使用する。
 ---
 
 # 品質レビュー
@@ -15,12 +15,23 @@ cd frontend && npm run check
 
 # バックエンド：Spotless（フォーマット）→ Checkstyle → JUnit
 cd backend && ./gradlew check
+
+# インフラ：Terraform のフォーマット → 検証、デプロイスクリプトの静的解析
+terraform -chdir=infra fmt -check -recursive
+terraform -chdir=infra init -backend=false -input=false && terraform -chdir=infra validate
+shellcheck infra/deploy/deploy.sh
+
+# インフラ：TFLint（ローカルに入っていれば実行する。CI では必ず実行される）
+(cd infra && tflint --init && tflint)
 ```
 
 - `frontend/package.json` の `check` は `lint && typecheck && build` をまとめたもの。個別に見たいときは `npm run lint` / `npm run typecheck` / `npm run build`。
 - `lint` は `oxlint --deny-warnings`。警告も CI を落とす。設定は `frontend/.oxlintrc.json`。
 - `./gradlew check` は `spotlessCheck` + `checkstyleMain` + `checkstyleTest` + `test` を含む。フォーマット差分は `./gradlew spotlessApply` で自動修正できる。
 - Checkstyle 設定は `backend/config/checkstyle/checkstyle.xml`。フォーマット系は Spotless が担うため、ここには入れない。
+- `terraform fmt` の差分は `terraform -chdir=infra fmt -recursive` で自動修正できる。`validate` は AWS に接続しない（`-backend=false`）。`terraform plan` は AWS に接続して state を読むため、自動チェックには含めない。
+- TFLint の設定は `infra/.tflint.hcl`（`terraform` プラグインの `recommended` プリセット + AWS ルールセット）。Homebrew の標準の配布元には TFLint がないので、ローカルに入っていない場合は CI の結果で確認する。
+- ShellCheck の指摘を `# shellcheck disable=SCxxxx` で抑止するときは、直前の行に理由を書く。
 - 同じ内容が `.github/workflows/ci.yml` で PR ごとに走る。**ローカルで green にしてから push する。**
 
 ### Lint 設定を変更するときの判断基準
@@ -56,6 +67,22 @@ cd backend && ./gradlew check
 | トランザクション | クラスに `@Transactional(readOnly = true)`、更新メソッドに `@Transactional` が付いているか |
 | 設定 | `open-in-view: false`、`ddl-auto: validate`、スキーマ変更は Flyway 経由か |
 
+### Terraform / インフラ
+
+| 観点 | 見るべきこと |
+|------|------------|
+| 秘密情報 | `*.tfvars`・`*.tfstate`・`*.tfplan` が `.gitignore` に入っているか。パスワードを持つ変数に `sensitive = true` が付いているか。パスワードやアクセスキーを `.tf`・スクリプト・ログに直接書いていないか |
+| 最小権限（ネットワーク） | セキュリティグループの受信ルールに `0.0.0.0/0` がないか（自分の IP の `/32` に限る）。DB はセキュリティグループ参照で EC2 からだけ許可しているか。8080 番などの内部ポートを外に開けていないか |
+| データベース | `publicly_accessible = false`、プライベートサブネットに置く、`storage_encrypted = true` になっているか |
+| EC2 | IMDSv2 必須（`http_tokens = "required"`）、EBS の暗号化、Elastic IP を使わない方針が守られているか |
+| バージョン固定 | `required_version` と provider の `version` 制約があるか。`.terraform.lock.hcl` をコミットしているか |
+| 変数 | `description` と `type` が付いているか。誤入力しやすい値（`my_ip` など）に `validation` があるか。環境ごとに変わる値をハードコードしていないか |
+| タグ・命名 | provider の `default_tags` で全リソースに `Project` タグが付くか。リソース名が `${var.project_name}-...` で揃っているか |
+| 作り直しの影響 | `user_data` などを変えると EC2 の作り直し（`-/+`）になる。RDS が作り直しや削除の対象になっていないか、apply の前に plan で確かめる |
+| 費用 | 時間で課金されるリソース（NAT ゲートウェイ、ALB、Elastic IP、Multi-AZ など）を、意図せず追加していないか |
+| デプロイスクリプト | `set -euo pipefail` があるか。何回実行しても同じ結果になるか。IP などを `terraform output` から取り、ハードコードしていないか。秘密情報をコマンドの引数に入れていないか（標準入力で渡す） |
+| 片付け | 動作確認のために AWS 上に作ったリソースは、確認が終わったら `terraform destroy` で削除する。全リージョンに課金されるリソースが残っていないかを確かめる |
+
 ### 既知の未対応事項（レポート済み・意図的に見送っている）
 
 再指摘の前に、下記が既に判断済みであることを確認する。状況が変わったら Issue を切る。
@@ -68,6 +95,10 @@ cd backend && ./gradlew check
 - 楽観ロック（`@Version`）が無い
 - フロントエンドのユニットテスト（Vitest + Testing Library）が無い
 - データ取得の状態管理が手書き（TanStack Query 等の導入余地。ただし素の React を学ぶ目的のため妥当）
+- インフラ：HTTPS ではない（自分の IP からしか届かないため許容）。Terraform の state は手元のファイルで管理し、リモート state（S3）とロックは使っていない（1 人・1 台の Mac から操作するため）
+- インフラ：RDS の自動バックアップ・削除保護・最終スナップショットがない（学習用で、使い終わるたびに destroy するため）
+- インフラ：作業用の IAM ユーザーに `AdministratorAccess` を付けている（学習用。権限を絞るなら Terraform が使うサービスに限定したポリシーを作る）
+- インフラ：deploy.sh の SSH は `StrictHostKeyChecking=accept-new`（EC2 を作り直すたびにホスト鍵が変わるため。初回の接続では鍵を検証しない）
 
 ## 3. ドキュメント整合性
 
@@ -85,7 +116,9 @@ cd backend && ./gradlew check
 | `docs/screen-flow.md` | `pages/`・`App.tsx` | 実装に無い分岐ノードが残りがち |
 | `docs/er-diagram.md`・`docs/database-design.md` | `backend/src/main/resources/db/migration/V1__init.sql` | DDL の逐語一致 |
 | `docs/tech-stack.md` | `frontend/package-lock.json`・`./gradlew dependencies` | バージョン番号は解決済みの実値と一致させる |
-| `README.md` | `package.json` の scripts・Gradle タスク | コマンドの記載 |
+| `docs/infrastructure.md` | `infra/*.tf`・`infra/deploy/` | 構成図とセキュリティグループの表。インスタンスタイプ・エンジンのバージョンなどの主要な設定値。ディレクトリ構成のファイル名 |
+| `docs/tech-stack.md`（インフラ） | `infra/.terraform.lock.hcl`・`infra/main.tf`・`.github/workflows/ci.yml` | Terraform・AWS provider・TFLint のバージョン |
+| `README.md` | `package.json` の scripts・Gradle タスク・`infra/deploy/deploy.sh` | コマンドの記載 |
 
 各ドキュメント冒頭の**文書バージョン表を更新**し、変更点の注記を残す。
 
