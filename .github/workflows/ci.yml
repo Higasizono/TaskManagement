@@ -53,3 +53,40 @@ jobs:
       # 既存テストは @WebMvcTest と Mockito のみでDBに接続しないため、PostgreSQLは不要。
       - name: check（Spotless / Checkstyle / JUnit）
         run: ./gradlew check --no-daemon
+
+  infra:
+    name: インフラ（Terraform / シェルスクリプト）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.6
+
+      - name: フォーマット（terraform fmt）
+        run: terraform fmt -check -recursive
+
+      # AWS には接続しない。provider のダウンロードと構文・型の検証だけを行う。
+      - name: 検証（terraform validate）
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+
+      - name: Lint（TFLint）
+        run: |
+          tflint --init
+          tflint --format compact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # ubuntu-latest には ShellCheck が入っている。
+      - name: Lint（ShellCheck）
+        run: shellcheck deploy/deploy.sh
