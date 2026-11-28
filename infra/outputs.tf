@@ -32,3 +32,13 @@ output "psql_command" {
   description = "EC2 上で RDS に接続するコマンド（パスワードは terraform.tfvars の db_password）"
   value       = "psql -h ${aws_db_instance.main.address} -U ${var.db_username} -d ${var.db_name}"
 }
+
+output "db_name" {
+  description = "RDS のデータベース名（デプロイスクリプトが接続設定に使う）"
+  value       = var.db_name
+}
+
+output "db_username" {
+  description = "RDS のユーザー名（デプロイスクリプトが接続設定に使う）"
+  value       = var.db_username
+}
